@@ -22,8 +22,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY templates ./templates
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
+RUN --mount=type=cache,id=cargo-registry,sharing=locked,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=cargo-target-${TARGETARCH},target=/app/target \
     ZIG_TARGET="$(cat /tmp/target)" && \
     RUST_TARGET="$(cat /tmp/rust_target)" && \
     cargo zigbuild --release --locked --target "$ZIG_TARGET" && \
