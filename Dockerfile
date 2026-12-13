@@ -14,7 +14,6 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY templates ./templates
-COPY .cargo ./.cargo
 
 RUN cargo build --release --locked
 
