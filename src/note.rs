@@ -160,11 +160,21 @@ impl Note {
         Ok(slug)
     }
 
-    /// Generates a random non-zero ID in the u32 range that does not collide with existing notes.
+    /// Generates a random non-zero ID with at most 3 animal names (64^3 - 1 = 262,143)
+    /// that does not collide with existing notes. Falls back to a wider range if nearly full.
     pub fn generate_unique_id(existing: &[Note]) -> u64 {
         let mut rng = rand::thread_rng();
+        let max_short = 262_143u64; // 64^3 - 1 -> always 2–3 animal words max
+        for _ in 0..500 {
+            let candidate = rng.gen_range(1..=max_short);
+            if !existing.iter().any(|n| n.id == candidate) {
+                return candidate;
+            }
+        }
+        // Fallback if almost all 3-animal IDs are somehow taken (up to 4 animals: 64^4 - 1)
+        let max_four = 16_777_215u64;
         loop {
-            let candidate = rng.gen_range(1..=u32::MAX as u64);
+            let candidate = rng.gen_range(1..=max_four);
             if !existing.iter().any(|n| n.id == candidate) {
                 return candidate;
             }
@@ -419,6 +429,7 @@ mod tests {
         assert_ne!(id, 0);
         assert_ne!(id, 42);
         assert_ne!(id, 100);
+        assert!(id <= 262_143, "short ID should stay within 3 animal words");
     }
 
     #[test]

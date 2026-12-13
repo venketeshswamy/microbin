@@ -51,18 +51,18 @@ function filterNotes(q) {
                 {% for note in notes %}
                 {% if note.note_type == "text" && !note.private %}
                 <tr>
-                    <td>
+                    <td style="max-width: 260px; word-break: break-all; padding-right: 0.75rem;">
                         <a
                             href="{{ args.public_path_as_str()}}/note/{{note.url_slug()}}">{{note.url_slug()}}</a>
                     </td>
-                    <td>
+                    <td style="white-space: nowrap; padding-right: 0.75rem;">
                         {% if args.public_path_as_str() != "" %}
                         {% if args.short_path_as_str() == "" %}
-                        <a style="margin-right:1rem; cursor: pointer;" class="copy-button" null
-                            data-url="{{ args.public_path_as_str()}}/upload/{{note.id_as_animals()}}">Copy</a>
+                        <a style="cursor: pointer;" class="copy-button"
+                            data-url="{{ args.public_path_as_str()}}/note/{{note.url_slug()}}">Copy</a>
                         {% else %}
-                        <a style="margin-right:1rem; cursor: pointer;" class="copy-button" data-url="{{ args.short_path_as_str()
-                        }}/p/{{note.id_as_animals()}}">Copy</a>
+                        <a style="cursor: pointer;" class="copy-button"
+                            data-url="{{ args.short_path_as_str()}}/n/{{note.url_slug()}}">Copy</a>
                         {% endif %}
                         {%- endif %}
                     </td>
