@@ -3,7 +3,7 @@ use actix_web::{get, post, web, Error, HttpResponse};
 
 use crate::args::ARGS;
 use crate::endpoints::errors::ErrorTemplate;
-use crate::pasta::Pasta;
+use crate::note::Note;
 
 use crate::util::auth;
 use crate::util::db::delete;
@@ -14,20 +14,20 @@ use std::fs;
 
 #[get("/remove/{id}")]
 pub async fn remove(data: web::Data<AppState>, id: web::Path<String>) -> HttpResponse {
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap();
 
     let slug_str = id.into_inner();
 
-    if let Some(i) = Pasta::find_index(&pastas, &slug_str) {
-        let pasta = &pastas[i];
-        let pasta_id = pasta.id;
+    if let Some(i) = Note::find_index(&notes, &slug_str) {
+        let note = &notes[i];
+        let pasta_id = note.id;
         // if it's encrypted or read-only, it needs password to be deleted
         // OR if it is not editable (public immutable), it needs admin password to be deleted
-        if pasta.encrypt_server || pasta.readonly || !pasta.editable {
+        if note.encrypt_server || note.readonly || !note.editable {
             return HttpResponse::Found()
                 .append_header((
                     "Location",
-                    format!("{}/auth_remove_private/{}", ARGS.public_path_as_str(), pasta.id_as_animals()),
+                    format!("{}/auth_remove_private/{}", ARGS.public_path_as_str(), note.id_as_animals()),
                 ))
                 .finish();
         }
@@ -36,24 +36,24 @@ pub async fn remove(data: web::Data<AppState>, id: web::Path<String>) -> HttpRes
         if fs::remove_dir_all(format!(
             "{}/attachments/{}/",
             ARGS.data_dir,
-            pasta.id_as_animals()
+            note.id_as_animals()
         ))
         .is_err()
         {
-            log::error!("Failed to delete directory for {}!", pasta.id_as_animals())
+            log::error!("Failed to delete directory for {}!", note.id_as_animals())
         }
 
-        // remove it from in-memory pasta list
-        pastas.remove(i);
+        // remove it from in-memory Note list
+        notes.remove(i);
 
-        delete(Some(&pastas), Some(pasta_id));
+        let _ = delete(&notes, pasta_id);
 
         return HttpResponse::Found()
             .append_header(("Location", format!("{}/list", ARGS.public_path_as_str())))
             .finish();
     }
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
     HttpResponse::Ok()
         .content_type("text/html; charset=utf-8")
@@ -68,15 +68,15 @@ pub async fn post_remove(
 ) -> Result<HttpResponse, Error> {
     let slug_str = id.into_inner();
 
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap();
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
     let password = auth::password_from_multipart(payload).await?;
 
-    if let Some(i) = Pasta::find_index(&pastas, &slug_str) {
-        let pasta_id = pastas[i].id;
-        if pastas[i].readonly || pastas[i].encrypt_server || !pastas[i].editable {
+    if let Some(i) = Note::find_index(&notes, &slug_str) {
+        let pasta_id = notes[i].id;
+        if notes[i].readonly || notes[i].encrypt_server || !notes[i].editable {
             if password != *"" {
                 let mut is_password_correct = false;
 
@@ -85,8 +85,8 @@ pub async fn post_remove(
                 }
 
                 // if it is read-only, the content is not encrypted, but the key is
-                if !is_password_correct && pastas[i].readonly {
-                    if let Some(ref encrypted_key) = pastas[i].encrypted_key {
+                if !is_password_correct && notes[i].readonly {
+                    if let Some(ref encrypted_key) = notes[i].encrypted_key {
                         let res = decrypt(encrypted_key, &password);
                         if let Ok(decrypted_key) = res {
                             if decrypted_key == pasta_id.to_string() {
@@ -94,9 +94,9 @@ pub async fn post_remove(
                             }
                         }
                     }
-                } else if !is_password_correct && pastas[i].encrypt_server {
+                } else if !is_password_correct && notes[i].encrypt_server {
                     // if it is not read-only, the content is encrypted
-                    let res = decrypt(pastas[i].content.to_owned().as_str(), &password);
+                    let res = decrypt(notes[i].content.to_owned().as_str(), &password);
                     if res.is_ok() {
                         is_password_correct = true;
                     }
@@ -107,17 +107,17 @@ pub async fn post_remove(
                     if fs::remove_dir_all(format!(
                         "{}/attachments/{}/",
                         ARGS.data_dir,
-                        pastas[i].id_as_animals()
+                        notes[i].id_as_animals()
                     ))
                     .is_err()
                     {
-                        log::error!("Failed to delete directory for {}!", pastas[i].id_as_animals())
+                        log::error!("Failed to delete directory for {}!", notes[i].id_as_animals())
                     }
 
-                    // remove it from in-memory pasta list
-                    pastas.remove(i);
+                    // remove it from in-memory Note list
+                    notes.remove(i);
 
-                    delete(Some(&pastas), Some(pasta_id));
+                    let _ = delete(&notes, pasta_id);
 
                     return Ok(HttpResponse::Found()
                         .append_header((
@@ -129,7 +129,7 @@ pub async fn post_remove(
                     return Ok(HttpResponse::Found()
                         .append_header((
                             "Location",
-                            format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), pastas[i].id_as_animals()),
+                            format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), notes[i].id_as_animals()),
                         ))
                         .finish());
                 }
@@ -137,7 +137,7 @@ pub async fn post_remove(
                 return Ok(HttpResponse::Found()
                     .append_header((
                         "Location",
-                        format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), pastas[i].id_as_animals()),
+                        format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), notes[i].id_as_animals()),
                     ))
                     .finish());
             }
@@ -149,7 +149,7 @@ pub async fn post_remove(
                 format!(
                     "{}/upload/{}",
                     ARGS.public_path_as_str(),
-                    pastas[i].id_as_animals()
+                    notes[i].id_as_animals()
                 ),
             ))
             .finish());

@@ -10,7 +10,11 @@ pub struct ErrorTemplate<'a> {
 }
 
 pub async fn not_found() -> Result<HttpResponse, Error> {
-    Ok(HttpResponse::Ok()
+    Ok(HttpResponse::NotFound()
         .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap()))
+        .body(
+            ErrorTemplate { args: &ARGS }
+                .render()
+                .unwrap_or_else(|_| String::from("Not found")),
+        ))
 }

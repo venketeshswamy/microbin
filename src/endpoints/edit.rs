@@ -2,7 +2,7 @@ use crate::args::Args;
 use crate::endpoints::errors::ErrorTemplate;
 use crate::util::db::update;
 use crate::util::misc::{decrypt, encrypt, remove_expired};
-use crate::{AppState, Pasta, ARGS};
+use crate::{AppState, Note, ARGS};
 use actix_multipart::Multipart;
 use actix_web::error::ErrorBadRequest;
 use actix_web::{get, post, web, Error, HttpResponse};
@@ -13,7 +13,7 @@ use futures::TryStreamExt;
 #[derive(Template)]
 #[template(path = "edit.html", escape = "none")]
 struct EditTemplate<'a> {
-    pasta: &'a Pasta,
+    note: &'a Note,
     args: &'a Args,
     path: &'a String,
     status: &'a String,
@@ -21,32 +21,32 @@ struct EditTemplate<'a> {
 
 #[get("/edit/{id}")]
 pub async fn get_edit(data: web::Data<AppState>, id: web::Path<String>) -> HttpResponse {
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap();
 
     let slug_str = id.into_inner();
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
-    if let Some(i) = Pasta::find_index(&pastas, &slug_str) {
-        let pasta = &pastas[i];
-        if !pasta.editable {
+    if let Some(i) = Note::find_index(&notes, &slug_str) {
+        let note = &notes[i];
+        if !note.editable {
             return HttpResponse::Found()
                 .append_header(("Location", format!("{}/", ARGS.public_path_as_str())))
                 .finish();
         }
 
-        if pasta.encrypt_server {
+        if note.encrypt_server {
             return HttpResponse::Found()
                 .append_header((
                     "Location",
-                    format!("{}/auth_edit_private/{}", ARGS.public_path_as_str(), pasta.id_as_animals()),
+                    format!("{}/auth_edit_private/{}", ARGS.public_path_as_str(), note.id_as_animals()),
                 ))
                 .finish();
         }
 
         return HttpResponse::Ok().content_type("text/html; charset=utf-8").body(
             EditTemplate {
-                pasta,
+                note,
                 args: &ARGS,
                 path: &String::from("edit"),
                 status: &String::from(""),
@@ -66,32 +66,32 @@ pub async fn get_edit_with_status(
     data: web::Data<AppState>,
     param: web::Path<(String, String)>,
 ) -> HttpResponse {
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap();
 
     let (slug_str, status) = param.into_inner();
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
-    if let Some(i) = Pasta::find_index(&pastas, &slug_str) {
-        let pasta = &pastas[i];
-        if !pasta.editable {
+    if let Some(i) = Note::find_index(&notes, &slug_str) {
+        let note = &notes[i];
+        if !note.editable {
             return HttpResponse::Found()
                 .append_header(("Location", format!("{}/", ARGS.public_path_as_str())))
                 .finish();
         }
 
-        if pasta.encrypt_server {
+        if note.encrypt_server {
             return HttpResponse::Found()
                 .append_header((
                     "Location",
-                    format!("{}/auth_edit_private/{}", ARGS.public_path_as_str(), pasta.id_as_animals()),
+                    format!("{}/auth_edit_private/{}", ARGS.public_path_as_str(), note.id_as_animals()),
                 ))
                 .finish();
         }
 
         return HttpResponse::Ok().content_type("text/html; charset=utf-8").body(
             EditTemplate {
-                pasta,
+                note,
                 args: &ARGS,
                 path: &String::from("edit"),
                 status: &status,
@@ -124,29 +124,29 @@ pub async fn post_edit_private(
         }
     }
 
-    // get access to the pasta collection
-    let mut pastas = data.pastas.lock().unwrap();
+    // get access to the Note collection
+    let mut notes = data.notes.lock().unwrap();
 
-    // remove expired pastas (including this one if needed)
-    remove_expired(&mut pastas);
+    // remove expired notes (including this one if needed)
+    remove_expired(&mut notes);
 
-    let (index, found) = match Pasta::find_index(&pastas, &slug_str) {
+    let (index, found) = match Note::find_index(&notes, &slug_str) {
         Some(idx) => (idx, true),
         None => (0, false),
     };
 
-    if found && !pastas[index].encrypt_client {
-        let original_content = pastas[index].content.to_owned();
+    if found && !notes[index].encrypt_client {
+        let original_content = notes[index].content.to_owned();
 
         // decrypt content temporarily
         if password != "" {
             let res = decrypt(&original_content, &password);
             if res.is_ok() {
-                pastas[index]
+                notes[index]
                     .content
                     .replace_range(.., res.unwrap().as_str());
-                // save pasta in database
-                update(Some(&pastas), Some(&pastas[index]));
+                // save Note in database
+                let _ = update(&notes, &notes[index]);
             } else {
                 return Ok(HttpResponse::Found()
                     .append_header((
@@ -154,17 +154,17 @@ pub async fn post_edit_private(
                         format!(
                             "{}/auth_edit_private/{}/incorrect",
                             ARGS.public_path_as_str(),
-                            pastas[index].id_as_animals()
+                            notes[index].id_as_animals()
                         ),
                     ))
                     .finish());
             }
         }
 
-        // serve pasta in template
+        // serve Note in template
         let response = HttpResponse::Ok().content_type("text/html; charset=utf-8").body(
             EditTemplate {
-                pasta: &pastas[index],
+                note: &notes[index],
                 args: &ARGS,
                 path: &String::from("submit_edit_private"),
                 status: &String::from(""),
@@ -173,8 +173,8 @@ pub async fn post_edit_private(
             .unwrap(),
         );
 
-        if pastas[index].content != original_content {
-            pastas[index].content = original_content;
+        if notes[index].content != original_content {
+            notes[index].content = original_content;
         }
 
         return Ok(response);
@@ -213,40 +213,40 @@ pub async fn post_submit_edit_private(
         }
     }
 
-    // get access to the pasta collection
-    let mut pastas = data.pastas.lock().unwrap();
+    // get access to the Note collection
+    let mut notes = data.notes.lock().unwrap();
 
-    // remove expired pastas (including this one if needed)
-    remove_expired(&mut pastas);
+    // remove expired notes (including this one if needed)
+    remove_expired(&mut notes);
 
-    let (index, found) = match Pasta::find_index(&pastas, &slug_str) {
+    let (index, found) = match Note::find_index(&notes, &slug_str) {
         Some(idx) => (idx, true),
         None => (0, false),
     };
 
-    if found && pastas[index].editable && !pastas[index].encrypt_client {
-        if pastas[index].readonly {
-            let res = decrypt(pastas[index].encrypted_key.as_ref().unwrap(), &password);
+    if found && notes[index].editable && !notes[index].encrypt_client {
+        if notes[index].readonly {
+            let res = decrypt(notes[index].encrypted_key.as_ref().unwrap(), &password);
             if res.is_ok() {
-                pastas[index]
+                notes[index]
                     .content
                     .replace_range(.., &encrypt(&new_content, &password));
             } else {
                 return Ok(HttpResponse::Found()
                     .append_header((
                         "Location",
-                        format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), pastas[index].id_as_animals()),
+                        format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), notes[index].id_as_animals()),
                     ))
                     .finish());
             }
-        } else if pastas[index].private {
-            let res = decrypt(&pastas[index].content, &password);
+        } else if notes[index].private {
+            let res = decrypt(&notes[index].content, &password);
             if res.is_ok() {
-                pastas[index]
+                notes[index]
                     .content
                     .replace_range(.., &encrypt(&new_content, &password));
-                // save pasta in database
-                update(Some(&pastas), Some(&pastas[index]));
+                // save Note in database
+                let _ = update(&notes, &notes[index]);
             } else {
                 return Ok(HttpResponse::Found()
                     .append_header((
@@ -254,7 +254,7 @@ pub async fn post_submit_edit_private(
                         format!(
                             "{}/auth_edit_private/{}/incorrect",
                             ARGS.public_path_as_str(),
-                            pastas[index].id_as_animals()
+                            notes[index].id_as_animals()
                         ),
                     ))
                     .finish());
@@ -264,7 +264,7 @@ pub async fn post_submit_edit_private(
         return Ok(HttpResponse::Found()
             .append_header((
                 "Location",
-                format!("{}/auth/{}/success", ARGS.public_path_as_str(), pastas[index].id_as_animals()),
+                format!("{}/auth/{}/success", ARGS.public_path_as_str(), notes[index].id_as_animals()),
             ))
             .finish());
     }
@@ -302,25 +302,25 @@ pub async fn post_edit(
         }
     }
 
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap();
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
-    if let Some(i) = Pasta::find_index(&pastas, &slug_str) {
-        let pasta = &pastas[i];
-        if pasta.editable && !pasta.encrypt_client {
-            if pastas[i].readonly || pastas[i].encrypt_server {
+    if let Some(i) = Note::find_index(&notes, &slug_str) {
+        let note = &notes[i];
+        if note.editable && !note.encrypt_client {
+            if notes[i].readonly || notes[i].encrypt_server {
                 if password != "" {
-                    let res = decrypt(pastas[i].encrypted_key.as_ref().unwrap(), &password);
+                    let res = decrypt(notes[i].encrypted_key.as_ref().unwrap(), &password);
                     if res.is_ok() {
-                        pastas[i].content.replace_range(.., &new_content);
-                        // save pasta in database
-                        update(Some(&pastas), Some(&pastas[i]));
+                        notes[i].content.replace_range(.., &new_content);
+                        // save Note in database
+                        let _ = update(&notes, &notes[i]);
                     } else {
                         return Ok(HttpResponse::Found()
                             .append_header((
                                 "Location",
-                                format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), pasta.id_as_animals()),
+                                format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), note.id_as_animals()),
                             ))
                             .finish());
                     }
@@ -328,14 +328,14 @@ pub async fn post_edit(
                     return Ok(HttpResponse::Found()
                         .append_header((
                             "Location",
-                            format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), pasta.id_as_animals()),
+                            format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), note.id_as_animals()),
                         ))
                         .finish());
                 }
             } else {
-                pastas[i].content.replace_range(.., &new_content);
-                // save pasta in database
-                update(Some(&pastas), Some(&pastas[i]));
+                notes[i].content.replace_range(.., &new_content);
+                // save Note in database
+                let _ = update(&notes, &notes[i]);
             }
 
             return Ok(HttpResponse::Found()
@@ -344,7 +344,7 @@ pub async fn post_edit(
                     format!(
                         "{}/upload/{}",
                         ARGS.public_path_as_str(),
-                        pastas[i].id_as_animals()
+                        notes[i].id_as_animals()
                     ),
                 ))
                 .finish());

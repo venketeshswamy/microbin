@@ -20,6 +20,9 @@ pub struct Args {
     #[clap(long, env = "MICROBIN_BASIC_AUTH_PASSWORD")]
     pub auth_basic_password: Option<SecretArg>,
 
+    #[clap(long, env = "MICROBIN_SESSION_SECRET")]
+    pub session_secret: Option<SecretArg>,
+
     #[clap(long, env = "MICROBIN_ADMIN_USERNAME", default_value = "admin")]
     pub auth_admin_username: SecretArg,
 
@@ -169,6 +172,18 @@ impl Args {
         }
     }
 
+    pub fn auth_enabled(&self) -> bool {
+        self.auth_basic_username
+            .as_ref()
+            .map(|u| !u.trim().is_empty())
+            .unwrap_or(false)
+            && self
+                .auth_basic_password
+                .as_ref()
+                .map(|p| !p.is_empty())
+                .unwrap_or(false)
+    }
+
     pub fn short_path_as_str(&self) -> String {
         if self.short_path.is_some() {
             self.short_path.as_ref().unwrap().to_string()
@@ -203,6 +218,7 @@ impl Args {
         Args {
             auth_basic_username: None,
             auth_basic_password: None,
+            session_secret: None,
             auth_admin_username: crate::args::SecretArg(String::from("")),
             auth_admin_password: crate::args::SecretArg(String::from("")),
             editable: self.editable,

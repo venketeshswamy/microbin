@@ -2,14 +2,14 @@ use actix_web::{get, web, HttpResponse};
 use askama::Template;
 
 use crate::args::{Args, ARGS};
-use crate::pasta::Pasta;
+use crate::note::Note;
 use crate::util::misc::remove_expired;
 use crate::AppState;
 
 #[derive(Template)]
 #[template(path = "list.html")]
 struct ListTemplate<'a> {
-    pastas: &'a Vec<Pasta>,
+    notes: &'a Vec<Note>,
     args: &'a Args,
 }
 
@@ -21,19 +21,22 @@ pub async fn list(data: web::Data<AppState>) -> HttpResponse {
             .finish();
     }
 
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data
+        .notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
-    // sort pastas in reverse-chronological order of creation time
-    pastas.sort_by(|a, b| b.created.cmp(&a.created));
+    // Sort notes in reverse-chronological order of creation time
+    notes.sort_by(|a, b| b.created.cmp(&a.created));
 
     HttpResponse::Ok().content_type("text/html; charset=utf-8").body(
         ListTemplate {
-            pastas: &pastas,
+            notes: &notes,
             args: &ARGS,
         }
         .render()
-        .unwrap(),
+        .unwrap_or_else(|_| String::from("Failed to render notes list.")),
     )
 }

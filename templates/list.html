@@ -1,19 +1,30 @@
 {% include "header.html" %}
 
 
-{% if pastas.is_empty() %}
+{% if notes.is_empty() %}
 <br>
 <p>
-    No uploads yet. 😔 Create one <a href="{{ args.public_path_as_str() }}/">here</a>.
+    No notes yet. Create one <a href="{{ args.public_path_as_str() }}/">here</a>.
 </p>
 <br>
 {%- else %}
-<h3>Uploads</h3>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+    <h3 style="margin: 0;">Saved Notes</h3>
+    <input id="note-search" type="search" placeholder="Search notes..." oninput="filterNotes(this.value)" style="max-width: 260px; margin: 0;">
+</div>
+<script>
+function filterNotes(q) {
+    const query = q.trim().toLowerCase();
+    document.querySelectorAll('#notes-table tbody tr').forEach(function(row) {
+        row.style.display = !query || row.textContent.toLowerCase().includes(query) ? '' : 'none';
+    });
+}
+</script>
 <div style="width: 100%; overflow-x: auto;">
     {% if args.pure_html %}
-    <table border="1" style="width: 100%; min-width: 720px; white-space: nowrap;">
+    <table id="notes-table" border="1" style="width: 100%; min-width: 720px; white-space: nowrap;">
         {% else %}
-        <table style="width: 100%; min-width: 720px;">
+        <table id="notes-table" style="width: 100%; min-width: 720px;">
             {% endif %}
             <thead>
                 <th style="width: 25%">
@@ -37,46 +48,46 @@
                 </th>
             </thead>
             <tbody>
-                {% for pasta in pastas %}
-                {% if pasta.pasta_type == "text" && !pasta.private %}
+                {% for note in notes %}
+                {% if note.note_type == "text" && !note.private %}
                 <tr>
                     <td>
                         <a
-                            href="{{ args.public_path_as_str()}}/upload/{{pasta.id_as_animals()}}">{{pasta.id_as_animals()}}</a>
+                            href="{{ args.public_path_as_str()}}/note/{{note.url_slug()}}">{{note.url_slug()}}</a>
                     </td>
                     <td>
                         {% if args.public_path_as_str() != "" %}
                         {% if args.short_path_as_str() == "" %}
                         <a style="margin-right:1rem; cursor: pointer;" class="copy-button" null
-                            data-url="{{ args.public_path_as_str()}}/upload/{{pasta.id_as_animals()}}">Copy</a>
+                            data-url="{{ args.public_path_as_str()}}/upload/{{note.id_as_animals()}}">Copy</a>
                         {% else %}
                         <a style="margin-right:1rem; cursor: pointer;" class="copy-button" data-url="{{ args.short_path_as_str()
-                        }}/p/{{pasta.id_as_animals()}}">Copy</a>
+                        }}/p/{{note.id_as_animals()}}">Copy</a>
                         {% endif %}
                         {%- endif %}
                     </td>
                     <td>
-                        {{pasta.created_as_string()}}
+                        {{note.created_as_string()}}
                     </td>
                     <td>
-                        {{pasta.expiration_as_string()}}
+                        {{note.expiration_as_string()}}
                     </td>
                     <td>
-                        {% if pasta.content != "" %}
+                        {% if note.content != "" %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str()}}/raw/{{pasta.id_as_animals()}}">Text</a>
+                            href="{{ args.public_path_as_str()}}/raw/{{note.id_as_animals()}}">Text</a>
                         {%- endif %}
-                        {% if pasta.attachments.is_some() %}
+                        {% if note.attachments.is_some() %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/upload/{{pasta.id_as_animals()}}">
-                            {{ 1 + pasta.attachments.as_ref().unwrap().len() }} Files
+                            href="{{ args.public_path_as_str() }}/upload/{{note.id_as_animals()}}">
+                            {{ 1 + note.attachments.as_ref().unwrap().len() }} Files
                         </a>
-                        {% else if pasta.file.is_some() %}
+                        {% else if note.file.is_some() %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/file/{{pasta.id_as_animals()}}">
-                            {% if pasta.file.as_ref().unwrap().is_image() %}
+                            href="{{ args.public_path_as_str() }}/file/{{note.id_as_animals()}}">
+                            {% if note.file.as_ref().unwrap().is_image() %}
                             Image
-                            {%- else if pasta.file.as_ref().unwrap().is_video() %}
+                            {%- else if note.file.as_ref().unwrap().is_video() %}
                             Video
                             {%- else %}
                             File
@@ -86,14 +97,14 @@
                     </td>
 
                     <td>
-                        {% if pasta.editable %}
+                        {% if note.editable %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/edit/{{pasta.id_as_animals()}}">Edit</a>
+                            href="{{ args.public_path_as_str() }}/edit/{{note.id_as_animals()}}">Edit</a>
                         {%- endif %}
                     </td>
                     <td>
-                        {% if pasta.editable || pasta.readonly || pasta.encrypt_server %}
-                        <a href="{{ args.public_path_as_str() }}/remove/{{pasta.id_as_animals()}}">Remove</a>
+                        {% if note.editable || note.readonly || note.encrypt_server %}
+                        <a href="{{ args.public_path_as_str() }}/remove/{{note.id_as_animals()}}">Remove</a>
                         {%- endif %}
                     </td>
                 </tr>
@@ -127,41 +138,41 @@
                     <th style="width: 10%">
                     </th>
                 </thead>
-                {% for pasta in pastas %}
-                {% if pasta.pasta_type == "url" && !pasta.private %}
+                {% for note in notes %}
+                {% if note.note_type == "url" && !note.private %}
                 <tr>
                     <td>
                         <a
-                            href="{{ args.public_path_as_str() }}/upload/{{pasta.id_as_animals()}}">{{pasta.id_as_animals()}}</a>
+                            href="{{ args.public_path_as_str() }}/upload/{{note.id_as_animals()}}">{{note.id_as_animals()}}</a>
                     </td>
                     <td>
                         {% if args.short_path_as_str() == "" %}
                         <a style="margin-right:1rem; cursor: pointer;" class="copy-button"
-                            data-url="{{ args.public_path_as_str()                    }}/url/{{pasta.id_as_animals()}}">Copy</a>
+                            data-url="{{ args.public_path_as_str()                    }}/url/{{note.id_as_animals()}}">Copy</a>
                         {% else %}
                         <a style="margin-right:1rem; cursor: pointer;" class="copy-button" data-url="{{ args.short_path_as_str()
-                        }}/u/{{pasta.id_as_animals()}}">Copy</a>
+                        }}/u/{{note.id_as_animals()}}">Copy</a>
                         {% endif %}
                     </td>
                     <td>
-                        {{pasta.created_as_string()}}
+                        {{note.created_as_string()}}
                     </td>
                     <td>
-                        {{pasta.expiration_as_string()}}
+                        {{note.expiration_as_string()}}
                     </td>
                     <td>
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/url/{{pasta.id_as_animals()}}">Redirect</a>
+                            href="{{ args.public_path_as_str() }}/url/{{note.id_as_animals()}}">Redirect</a>
                     </td>
                     <td>
-                        {% if pasta.editable %}
+                        {% if note.editable %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/edit/{{pasta.id_as_animals()}}">Edit</a>
+                            href="{{ args.public_path_as_str() }}/edit/{{note.id_as_animals()}}">Edit</a>
                         {%- endif %}
                     </td>
                     <td>
-                        {% if pasta.editable || pasta.readonly || pasta.encrypt_server %}
-                        <a href="{{ args.public_path_as_str() }}/remove/{{pasta.id_as_animals()}}">Remove</a>
+                        {% if note.editable || note.readonly || note.encrypt_server %}
+                        <a href="{{ args.public_path_as_str() }}/remove/{{note.id_as_animals()}}">Remove</a>
                         {%- endif %}
                     </td>
                 </tr>

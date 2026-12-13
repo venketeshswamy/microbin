@@ -2,7 +2,7 @@ use std::fs::File;
 use std::path::PathBuf;
 
 use crate::args::ARGS;
-use crate::pasta::Pasta;
+use crate::note::Note;
 use crate::util::auth;
 use crate::util::misc::{decrypt_file, remove_expired};
 use crate::AppState;
@@ -19,15 +19,15 @@ pub async fn post_secure_file(
     payload: Multipart,
     query: web::Query<HashMap<String, String>>,
 ) -> Result<HttpResponse, Error> {
-    // get access to the pasta collection
-    let mut pastas = data.pastas.lock().unwrap();
+    // get access to the Note collection
+    let mut notes = data.notes.lock().unwrap();
 
     let slug_str = id.into_inner();
 
-    // remove expired pastas (including this one if needed)
-    remove_expired(&mut pastas);
+    // remove expired notes (including this one if needed)
+    remove_expired(&mut notes);
 
-    let (index, found) = match Pasta::find_index(&pastas, &slug_str) {
+    let (index, found) = match Note::find_index(&notes, &slug_str) {
         Some(idx) => (idx, true),
         None => (0, false),
     };
@@ -38,14 +38,14 @@ pub async fn post_secure_file(
         let mut target_filename = None;
         if let Some(fname) = query.get("fname") {
              // sanitize fname? It should match one of the attachments or file.
-             // Security check: ensure fname is in the list of files for this pasta
-             if let Some(file) = &pastas[index].file {
+             // Security check: ensure fname is in the list of files for this Note
+             if let Some(file) = &notes[index].file {
                  if file.name() == *fname {
                      target_filename = Some(file.name());
                  }
              }
              if target_filename.is_none() {
-                 if let Some(attachments) = &pastas[index].attachments {
+                 if let Some(attachments) = &notes[index].attachments {
                      for att in attachments {
                          if att.name() == *fname {
                              target_filename = Some(att.name());
@@ -58,7 +58,7 @@ pub async fn post_secure_file(
 
         // Fallback to primary file if no fname or not found (and fname wasn't provided)
         if target_filename.is_none() && query.get("fname").is_none() {
-             if let Some(file) = &pastas[index].file {
+             if let Some(file) = &notes[index].file {
                  target_filename = Some(file.name());
              }
         }
@@ -68,7 +68,7 @@ pub async fn post_secure_file(
             let mut enc_path = format!(
                 "{}/attachments/{}/{}.enc",
                 ARGS.data_dir,
-                pastas[index].id_as_animals(),
+                notes[index].id_as_animals(),
                 filename
             );
             
@@ -77,7 +77,7 @@ pub async fn post_secure_file(
                  enc_path = format!(
                     "{}/attachments/{}/data.enc",
                     ARGS.data_dir,
-                    pastas[index].id_as_animals()
+                    notes[index].id_as_animals()
                 );
             }
 
@@ -114,15 +114,15 @@ pub async fn get_file(
     data: web::Data<AppState>,
     query: web::Query<HashMap<String, String>>,
 ) -> Result<HttpResponse, Error> {
-    // get access to the pasta collection
-    let mut pastas = data.pastas.lock().unwrap();
+    // get access to the Note collection
+    let mut notes = data.notes.lock().unwrap();
 
     let slug_str = id.into_inner();
 
-    // remove expired pastas (including this one if needed)
-    remove_expired(&mut pastas);
+    // remove expired notes (including this one if needed)
+    remove_expired(&mut notes);
 
-    let (index, found) = match Pasta::find_index(&pastas, &slug_str) {
+    let (index, found) = match Note::find_index(&notes, &slug_str) {
         Some(idx) => (idx, true),
         None => (0, false),
     };
@@ -131,13 +131,13 @@ pub async fn get_file(
         // Determine which file to serve
         let mut target_file = None;
         if let Some(fname) = query.get("fname") {
-            if let Some(file) = &pastas[index].file {
+            if let Some(file) = &notes[index].file {
                 if file.name() == *fname {
                     target_file = Some(file);
                 }
             }
             if target_file.is_none() {
-                if let Some(attachments) = &pastas[index].attachments {
+                if let Some(attachments) = &notes[index].attachments {
                     for att in attachments {
                         if att.name() == *fname {
                             target_file = Some(att);
@@ -148,17 +148,17 @@ pub async fn get_file(
             }
         } else {
             // Default to primary file
-             if let Some(file) = &pastas[index].file {
+             if let Some(file) = &notes[index].file {
                 target_file = Some(file);
             }
         }
 
         if let Some(pasta_file) = target_file {
-            if pastas[index].encrypt_server {
+            if notes[index].encrypt_server {
                 return Ok(HttpResponse::Found()
                     .append_header((
                         "Location",
-                        format!("{}/auth_file/{}", ARGS.public_path_as_str(), pastas[index].id_as_animals()),
+                        format!("{}/auth_file/{}", ARGS.public_path_as_str(), notes[index].id_as_animals()),
                     ))
                     .finish());
             }
@@ -167,7 +167,7 @@ pub async fn get_file(
             let file_path = format!(
                 "{}/attachments/{}/{}",
                 ARGS.data_dir,
-                pastas[index].id_as_animals(),
+                notes[index].id_as_animals(),
                 pasta_file.name()
             );
             let file_path = PathBuf::from(file_path);

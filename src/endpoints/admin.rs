@@ -1,5 +1,5 @@
 use crate::args::{Args, ARGS};
-use crate::pasta::Pasta;
+use crate::note::Note;
 use crate::util::misc::remove_expired;
 use crate::util::version::{fetch_latest_version, Version, CURRENT_VERSION};
 use crate::AppState;
@@ -11,7 +11,7 @@ use futures::TryStreamExt;
 #[derive(Template)]
 #[template(path = "admin.html")]
 struct AdminTemplate<'a> {
-    pastas: &'a Vec<Pasta>,
+    notes: &'a Vec<Note>,
     args: &'a Args,
     status: &'a String,
     version_string: &'a String,
@@ -52,12 +52,12 @@ pub async fn post_admin(
             .finish());
     }
 
-    let mut pastas = data.pastas.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap();
 
-    remove_expired(&mut pastas);
+    remove_expired(&mut notes);
 
-    // sort pastas in reverse-chronological order of creation time
-    pastas.sort_by(|a, b| b.created.cmp(&a.created));
+    // sort notes in reverse-chronological order of creation time
+    notes.sort_by(|a, b| b.created.cmp(&a.created));
 
     // todo status report more sophisticated
     let mut status = "OK";
@@ -93,7 +93,7 @@ pub async fn post_admin(
 
     Ok(HttpResponse::Ok().content_type("text/html; charset=utf-8").body(
         AdminTemplate {
-            pastas: &pastas,
+            notes: &notes,
             args: &ARGS,
             status: &String::from(status),
             version_string: &format!("{}", CURRENT_VERSION.long_title),

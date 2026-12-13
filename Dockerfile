@@ -1,41 +1,36 @@
-FROM rust:latest as build
+FROM rust:1-bookworm AS build
 
 WORKDIR /app
 
-RUN \
-  DEBIAN_FRONTEND=noninteractive \
-  apt-get update &&\
-  apt-get -y install ca-certificates tzdata
+RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
+    apt-get install -y --no-install-recommends \
+      ca-certificates \
+      tzdata \
+      perl \
+      pkg-config \
+      build-essential && \
+    rm -rf /var/lib/apt/lists/*
 
-COPY . .
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+COPY templates ./templates
+COPY .cargo ./.cargo
 
-RUN \
-  CARGO_NET_GIT_FETCH_WITH_CLI=true \
-  cargo build --release
+RUN cargo build --release --locked
 
-# https://hub.docker.com/r/bitnami/minideb
-FROM bitnami/minideb:latest
+FROM debian:bookworm-slim
 
-# microbin will be in /app
 WORKDIR /app
 
-RUN mkdir -p /usr/share/zoneinfo
+RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
+    apt-get install -y --no-install-recommends \
+      ca-certificates \
+      tzdata && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /app/pasta_data/attachments /app/pasta_data/public
 
-# copy time zone info
-COPY --from=build \
-  /usr/share/zoneinfo \
-  /usr/share/
+COPY --from=build /app/target/release/microbin /usr/bin/microbin
 
-COPY --from=build \
-  /etc/ssl/certs/ca-certificates.crt \
-  /etc/ssl/certs/ca-certificates.crt
-
-# copy built executable
-COPY --from=build \
-  /app/target/release/microbin \
-  /usr/bin/microbin
-
-# Expose webport used for the webserver to the docker runtime
 EXPOSE 8080
 
 ENTRYPOINT ["microbin"]

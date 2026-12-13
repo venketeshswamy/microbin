@@ -3,7 +3,7 @@
 
 <head>
     {% if args.title.as_ref().is_none() %}
-    <title>MicroBin</title>
+    <title>Notes</title>
     {%- else %}
     <title>{{ args.title.as_ref().unwrap() }}</title>
     {%- endif %}
@@ -53,6 +53,10 @@ padding-right:0.5rem; line-height: 1.5; font-size: 1.1em; padding-top: 2rem;">
 
             <a href="{{ args.public_path_as_str() }}/guide" style="margin-right: 0.5rem;
             margin-left: 0.5rem">Guide</a>
+
+            {% if args.auth_enabled() %}
+            <a href="{{ args.public_path_as_str() }}/logout" style="margin-right: 0.5rem; margin-left: 0.5rem; float: right;">Sign out</a>
+            {%- endif %}
 
 
         </div>

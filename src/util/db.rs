@@ -1,10 +1,12 @@
-use crate::{args::ARGS, pasta::Pasta};
+use std::io;
+
+use crate::{args::ARGS, note::Note};
 
 #[cfg(not(feature = "default"))]
-const PANIC_MSG: &'static str = "Can not run without argument json-db, this version of microbin was compiled without rusqlite support. Make sure you do not pass in no-default-features during compilation";
+const PANIC_MSG: &str = "Cannot run without --json-db: this binary was compiled without rusqlite support.";
 
 #[cfg(feature = "default")]
-pub fn read_all() -> Vec<Pasta> {
+pub fn read_all() -> Vec<Note> {
     if ARGS.json_db {
         super::db_json::read_all()
     } else {
@@ -13,7 +15,7 @@ pub fn read_all() -> Vec<Pasta> {
 }
 
 #[cfg(not(feature = "default"))]
-pub fn read_all() -> Vec<Pasta> {
+pub fn read_all() -> Vec<Note> {
     if ARGS.json_db {
         super::db_json::read_all()
     } else {
@@ -21,50 +23,65 @@ pub fn read_all() -> Vec<Pasta> {
     }
 }
 
-#[allow(unused)]
-pub fn insert(pastas: Option<&Vec<Pasta>>, pasta: Option<&Pasta>) {
+pub fn insert(all_notes: &[Note], new_note: &Note) -> io::Result<()> {
     if ARGS.json_db {
-        super::db_json::update_all(pastas.expect("Called insert() without passing Pasta vector"));
+        super::db_json::save_all(all_notes)
     } else {
         #[cfg(feature = "default")]
-        super::db_sqlite::insert(pasta.expect("Called insert() without passing new Pasta"));
+        {
+            super::db_sqlite::insert(new_note)
+        }
         #[cfg(not(feature = "default"))]
-        panic!();
+        {
+            let _ = new_note;
+            Err(io::Error::new(io::ErrorKind::Unsupported, PANIC_MSG))
+        }
     }
 }
 
-#[allow(unused)]
-pub fn update(pastas: Option<&Vec<Pasta>>, pasta: Option<&Pasta>) {
+pub fn update(all_notes: &[Note], note: &Note) -> io::Result<()> {
     if ARGS.json_db {
-        super::db_json::update_all(pastas.expect("Called update() without passing Pasta vector"));
+        super::db_json::save_all(all_notes)
     } else {
         #[cfg(feature = "default")]
-        super::db_sqlite::update(pasta.expect("Called insert() without passing Pasta to update"));
+        {
+            super::db_sqlite::update(note)
+        }
         #[cfg(not(feature = "default"))]
-        panic!("{}", PANIC_MSG);
+        {
+            let _ = note;
+            Err(io::Error::new(io::ErrorKind::Unsupported, PANIC_MSG))
+        }
     }
 }
 
-#[allow(unused)]
-pub fn update_all(pastas: &Vec<Pasta>) {
+pub fn replace_all(all_notes: &[Note]) -> io::Result<()> {
     if ARGS.json_db {
-        super::db_json::update_all(pastas);
+        super::db_json::save_all(all_notes)
     } else {
         #[cfg(feature = "default")]
-        super::db_sqlite::update_all(pastas);
+        {
+            super::db_sqlite::replace_all(all_notes)
+        }
         #[cfg(not(feature = "default"))]
-        panic!("{}", PANIC_MSG);
+        {
+            Err(io::Error::new(io::ErrorKind::Unsupported, PANIC_MSG))
+        }
     }
 }
 
-#[allow(unused)]
-pub fn delete(pastas: Option<&Vec<Pasta>>, id: Option<u64>) {
+pub fn delete(all_notes: &[Note], id: u64) -> io::Result<()> {
     if ARGS.json_db {
-        super::db_json::update_all(pastas.expect("Called delete() without passing Pasta vector"));
+        super::db_json::save_all(all_notes)
     } else {
         #[cfg(feature = "default")]
-        super::db_sqlite::delete_by_id(id.expect("Called delete() without passing Pasta id"));
+        {
+            super::db_sqlite::delete_by_id(id)
+        }
         #[cfg(not(feature = "default"))]
-        panic!("{}", PANIC_MSG);
+        {
+            let _ = id;
+            Err(io::Error::new(io::ErrorKind::Unsupported, PANIC_MSG))
+        }
     }
 }

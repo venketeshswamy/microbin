@@ -1,6 +1,6 @@
 {% include "header.html" %}
 
-<h2>Welcome to MicroBin</h2>
+<h2>Welcome to Notes</h2>
 <div style="height: 200px;">
     <div style="float: left">
         <h4>Links</h4>
@@ -24,7 +24,7 @@
             </tr>
             <tr>
                 <td><b>Uploads</b></td>
-                <td>{{pastas.len()}} </td>
+                <td>{{notes.len()}} </td>
             </tr>
         </table>
     </div>
@@ -83,52 +83,52 @@
             </th>
         </thead>
         <tbody>
-            {% for pasta in pastas %}
-            {% if pasta.pasta_type == "text" %}
+            {% for note in notes %}
+            {% if note.note_type == "text" %}
             <tr>
                 <td>
                     <a
-                        href="{{ args.public_path_as_str()}}/upload/{{pasta.id_as_animals()}}">{{pasta.id_as_animals()}}</a>
+                        href="{{ args.public_path_as_str()}}/upload/{{note.id_as_animals()}}">{{note.id_as_animals()}}</a>
                 </td>
                 <td>
-                    {{pasta.created_as_string()}}
+                    {{note.created_as_string()}}
                     →
-                    {{pasta.expiration_as_string()}}
+                    {{note.expiration_as_string()}}
                 </td>
                 <td>
-                    {{pasta.total_size_as_string()}}
+                    {{note.total_size_as_string()}}
                 </td>
                 <td>
-                    {% if pasta.encrypt_client %}
+                    {% if note.encrypt_client %}
                     CLIENT
                     {%- endif %}
-                    {% if pasta.encrypt_client && pasta.encrypt_server%}
+                    {% if note.encrypt_client && note.encrypt_server%}
                     +
                     {%- endif %}
-                    {% if pasta.encrypt_server %}
+                    {% if note.encrypt_server %}
                     SERVER
                     {%- endif %}
                 </td>
                 <td>
-                    {% if pasta.private %}
+                    {% if note.private %}
                     ✔️
                     {%- endif %}
                 </td>
                 <td>
-                    {% if pasta.editable %}
+                    {% if note.editable %}
                     ✔️
                     {%- endif %}
                 </td>
                 <td>
-                    {% if pasta.content != "" %}
+                    {% if note.content != "" %}
                     <a style="margin-right:1rem"
-                        href="{{ args.public_path_as_str()}}/raw/{{pasta.id_as_animals()}}">Text</a>
+                        href="{{ args.public_path_as_str()}}/raw/{{note.id_as_animals()}}">Text</a>
                     {%- endif %}
-                    {% if pasta.file.is_some() %}
-                    <a style="margin-right:1rem" href="{{ args.public_path_as_str() }}/file/{{pasta.id_as_animals()}}">
-                        {% if pasta.file.as_ref().unwrap().is_image() %}
+                    {% if note.file.is_some() %}
+                    <a style="margin-right:1rem" href="{{ args.public_path_as_str() }}/file/{{note.id_as_animals()}}">
+                        {% if note.file.as_ref().unwrap().is_image() %}
                         Image
-                        {%- else if pasta.file.as_ref().unwrap().is_video() %}
+                        {%- else if note.file.as_ref().unwrap().is_video() %}
                         Video
                         {%- else %}
                         File
@@ -137,21 +137,21 @@
                     {%- endif %}
                 </td>
                 <td>
-                    {% if args.show_read_stats %} {% if pasta.read_count == 1 %}
-                    <span style="font-size: small">{{pasta.read_count}} hits <br> last
-                        {{pasta.short_last_read_time_ago_as_string()}}</span>
+                    {% if args.show_read_stats %} {% if note.read_count == 1 %}
+                    <span style="font-size: small">{{note.read_count}} hits <br> last
+                        {{note.short_last_read_time_ago_as_string()}}</span>
                     {%- else %}
-                    <span style="font-size: small">{{pasta.read_count}} hits <br> last
-                        {{pasta.short_last_read_time_ago_as_string()}}</span>
+                    <span style="font-size: small">{{note.read_count}} hits <br> last
+                        {{note.short_last_read_time_ago_as_string()}}</span>
                     {%- endif %} {%- endif %}
                 </td>
                 <td>
-                    {% if pasta.editable %}
+                    {% if note.editable %}
                     <a style="margin-right:1rem" href="{{ args.public_path_as_str()
-                    }}/edit/{{pasta.id_as_animals()}}">Edit</a>
+                    }}/edit/{{note.id_as_animals()}}">Edit</a>
                     <br>
                     {%- endif %}
-                    <a href="{{ args.public_path_as_str() }}/remove/{{pasta.id_as_animals()}}">Remove</a>
+                    <a href="{{ args.public_path_as_str() }}/remove/{{note.id_as_animals()}}">Remove</a>
                 </td>
 
             </tr>
@@ -193,50 +193,50 @@
                 </th>
             </thead>
             <tbody>
-                {% for pasta in pastas %}
-                {% if pasta.pasta_type == "url" %}
+                {% for note in notes %}
+                {% if note.note_type == "url" %}
                 <tr>
                     <td>
                         <a
-                            href="{{ args.public_path_as_str()}}/upload/{{pasta.id_as_animals()}}">{{pasta.id_as_animals()}}</a>
+                            href="{{ args.public_path_as_str()}}/upload/{{note.id_as_animals()}}">{{note.id_as_animals()}}</a>
                     </td>
                     <td>
-                        {{pasta.created_as_string()}}
+                        {{note.created_as_string()}}
                         →
-                        {{pasta.expiration_as_string()}}
+                        {{note.expiration_as_string()}}
                     </td>
                     <td>
-                        {% if pasta.encrypt_client %}
+                        {% if note.encrypt_client %}
                         CLIENT
                         {%- endif %}
-                        {% if pasta.encrypt_client && pasta.encrypt_server%}
+                        {% if note.encrypt_client && note.encrypt_server%}
                         +
                         {%- endif %}
-                        {% if pasta.encrypt_server %}
+                        {% if note.encrypt_server %}
                         SERVER
                         {%- endif %}
                     </td>
                     <td>
-                        {% if pasta.private %}
+                        {% if note.private %}
                         ✔️
                         {%- endif %}
                     </td>
                     <td>
-                        {% if pasta.editable %}
+                        {% if note.editable %}
                         ✔️
                         {%- endif %}
                     </td>
                     <td>
-                        {% if pasta.content != "" %}
+                        {% if note.content != "" %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str()}}/raw/{{pasta.id_as_animals()}}">Text</a>
+                            href="{{ args.public_path_as_str()}}/raw/{{note.id_as_animals()}}">Text</a>
                         {%- endif %}
-                        {% if pasta.file.is_some() %}
+                        {% if note.file.is_some() %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/file/{{pasta.id_as_animals()}}">
-                            {% if pasta.file.as_ref().unwrap().is_image() %}
+                            href="{{ args.public_path_as_str() }}/file/{{note.id_as_animals()}}">
+                            {% if note.file.as_ref().unwrap().is_image() %}
                             Image
-                            {%- else if pasta.file.as_ref().unwrap().is_video() %}
+                            {%- else if note.file.as_ref().unwrap().is_video() %}
                             Video
                             {%- else %}
                             File
@@ -245,21 +245,21 @@
                         {%- endif %}
                     </td>
                     <td>
-                        {% if args.show_read_stats %} {% if pasta.read_count == 1 %}
-                        <span style="font-size: small">{{pasta.read_count}} hits <br> last
-                            {{pasta.short_last_read_time_ago_as_string()}}</span>
+                        {% if args.show_read_stats %} {% if note.read_count == 1 %}
+                        <span style="font-size: small">{{note.read_count}} hits <br> last
+                            {{note.short_last_read_time_ago_as_string()}}</span>
                         {%- else %}
-                        <span style="font-size: small">{{pasta.read_count}} hits <br> last
-                            {{pasta.short_last_read_time_ago_as_string()}}</span>
+                        <span style="font-size: small">{{note.read_count}} hits <br> last
+                            {{note.short_last_read_time_ago_as_string()}}</span>
                         {%- endif %} {%- endif %}
                     </td>
                     <td>
-                        {% if pasta.editable %}
+                        {% if note.editable %}
                         <a style="margin-right:1rem" href="{{ args.public_path_as_str()
-                    }}/edit/{{pasta.id_as_animals()}}">Edit</a>
+                    }}/edit/{{note.id_as_animals()}}">Edit</a>
                         <br>
                         {%- endif %}
-                        <a href="{{ args.public_path_as_str() }}/remove/{{pasta.id_as_animals()}}">Remove</a>
+                        <a href="{{ args.public_path_as_str() }}/remove/{{note.id_as_animals()}}">Remove</a>
                     </td>
 
                 </tr>
