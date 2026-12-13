@@ -1,21 +1,33 @@
-FROM rust:1-bookworm AS build
+# Build on the host CPU architecture ($BUILDPLATFORM) and cross-compile for each target.
+# This avoids slow QEMU emulation for Rust/C builds and only pulls one builder image.
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:latest AS build
+
+ARG TARGETARCH
+ARG TARGETVARIANT
 
 WORKDIR /app
 
-RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
-    apt-get install -y --no-install-recommends \
-      ca-certificates \
-      tzdata \
-      perl \
-      pkg-config \
-      build-essential && \
-    rm -rf /var/lib/apt/lists/*
+RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
+      amd64/*)  echo "x86_64-unknown-linux-gnu.2.36" > /tmp/target ;; \
+      arm64/*)  echo "aarch64-unknown-linux-gnu.2.36" > /tmp/target ;; \
+      arm/v7)   echo "armv7-unknown-linux-gnueabihf.2.36" > /tmp/target ;; \
+      386/*)    echo "i686-unknown-linux-gnu.2.36" > /tmp/target ;; \
+      *)        echo "Unsupported platform: ${TARGETARCH}/${TARGETVARIANT}" && exit 1 ;; \
+    esac && \
+    RUST_TARGET="$(cat /tmp/target | cut -d. -f1)" && \
+    rustup target add "$RUST_TARGET" && \
+    echo "$RUST_TARGET" > /tmp/rust_target
 
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY templates ./templates
 
-RUN cargo build --release --locked
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    ZIG_TARGET="$(cat /tmp/target)" && \
+    RUST_TARGET="$(cat /tmp/rust_target)" && \
+    cargo zigbuild --release --locked --target "$ZIG_TARGET" && \
+    cp "/app/target/${RUST_TARGET}/release/microbin" /usr/local/bin/microbin
 
 FROM debian:bookworm-slim
 
@@ -28,7 +40,7 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /app/pasta_data/attachments /app/pasta_data/public
 
-COPY --from=build /app/target/release/microbin /usr/bin/microbin
+COPY --from=build /usr/local/bin/microbin /usr/bin/microbin
 
 EXPOSE 8080
 
