@@ -1,5 +1,6 @@
 use crate::args::{Args, ARGS};
 use crate::note::Note;
+use crate::util::auth::constant_time_eq;
 use crate::util::misc::remove_expired;
 use crate::util::version::{fetch_latest_version, Version, CURRENT_VERSION};
 use crate::AppState;
@@ -37,22 +38,33 @@ pub async fn post_admin(
     while let Some(mut field) = payload.try_next().await? {
         if field.name() == Some("username") {
             while let Some(chunk) = field.try_next().await? {
-                username.push_str(std::str::from_utf8(&chunk).unwrap().to_string().as_str());
+                username.push_str(&String::from_utf8_lossy(&chunk));
             }
         } else if field.name() == Some("password") {
             while let Some(chunk) = field.try_next().await? {
-                password.push_str(std::str::from_utf8(&chunk).unwrap().to_string().as_str());
+                password.push_str(&String::from_utf8_lossy(&chunk));
             }
         }
     }
 
-    if username != **ARGS.auth_admin_username || password != *ARGS.auth_admin_password {
+    let user_ok = constant_time_eq(username.as_bytes(), ARGS.auth_admin_username.as_bytes());
+    let pass_ok = constant_time_eq(password.as_bytes(), ARGS.auth_admin_password.as_bytes());
+    if !(user_ok & pass_ok) {
         return Ok(HttpResponse::Found()
             .append_header(("Location", format!("{}/auth_admin/incorrect", ARGS.public_path_as_str())))
             .finish());
     }
 
-    let mut notes = data.notes.lock().unwrap();
+    let update = if !ARGS.disable_update_checking {
+        match fetch_latest_version().await {
+            Ok(latest_version) if latest_version.newer_than_current() => Some(latest_version),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     remove_expired(&mut notes);
 
@@ -71,24 +83,6 @@ pub async fn post_admin(
     if *ARGS.auth_admin_username == "admin" && *ARGS.auth_admin_password == "m1cr0b1n" {
         status = "WARNING";
         message = "Warning: You are using the default admin login details. This is a security risk, please change them."
-    }
-
-    let update;
-
-    if !ARGS.disable_update_checking {
-        let latest_version_res = fetch_latest_version().await;
-        if latest_version_res.is_ok() {
-            let latest_version = latest_version_res.unwrap();
-            if latest_version.newer_than_current() {
-                update = Some(latest_version);
-            } else {
-                update = None;
-            }
-        } else {
-            update = None;
-        }
-    } else {
-        update = None;
     }
 
     Ok(HttpResponse::Ok().content_type("text/html; charset=utf-8").body(

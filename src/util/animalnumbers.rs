@@ -45,7 +45,10 @@ pub fn to_u64(animal_names: &str) -> Result<u64, &str> {
         match animal_index {
             None => return Err("Failed to convert animal name to u64!"),
             Some(idx) => {
-                result = result * ANIMAL_COUNT + (idx as u64);
+                result = result
+                    .checked_mul(ANIMAL_COUNT)
+                    .and_then(|v| v.checked_add(idx as u64))
+                    .ok_or("Animal name ID overflowed u64!")?;
             }
         }
     }
@@ -59,4 +62,5 @@ fn test_animal_name_to_u64() {
     assert_eq!(to_u64("eel"), Ok(1));
     assert_eq!(to_u64("eel-ant"), Ok(64));
     assert_eq!(to_u64("sloth-ant-lion"), Ok(12345));
+    assert!(to_u64(&vec!["zebra"; 12].join("-")).is_err());
 }

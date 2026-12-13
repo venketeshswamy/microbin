@@ -14,7 +14,9 @@ use std::fs;
 
 #[get("/remove/{id}")]
 pub async fn remove(data: web::Data<AppState>, id: web::Path<String>) -> HttpResponse {
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
+
+    remove_expired(&mut notes);
 
     let slug_str = id.into_inner();
 
@@ -53,11 +55,9 @@ pub async fn remove(data: web::Data<AppState>, id: web::Path<String>) -> HttpRes
             .finish();
     }
 
-    remove_expired(&mut notes);
-
-    HttpResponse::Ok()
+    HttpResponse::NotFound()
         .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap())
+        .body(ErrorTemplate { args: &ARGS }.render().unwrap_or_else(|_| String::from("Not found")))
 }
 
 #[post("/remove/{id}")]
@@ -68,11 +68,11 @@ pub async fn post_remove(
 ) -> Result<HttpResponse, Error> {
     let slug_str = id.into_inner();
 
-    let mut notes = data.notes.lock().unwrap();
+    let password = auth::password_from_multipart(payload).await?;
+
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     remove_expired(&mut notes);
-
-    let password = auth::password_from_multipart(payload).await?;
 
     if let Some(i) = Note::find_index(&notes, &slug_str) {
         let pasta_id = notes[i].id;
@@ -80,7 +80,7 @@ pub async fn post_remove(
             if password != *"" {
                 let mut is_password_correct = false;
 
-                if password == *ARGS.auth_admin_password {
+                if auth::constant_time_eq(password.as_bytes(), ARGS.auth_admin_password.as_bytes()) {
                     is_password_correct = true;
                 }
 
@@ -129,7 +129,7 @@ pub async fn post_remove(
                     return Ok(HttpResponse::Found()
                         .append_header((
                             "Location",
-                            format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), notes[i].id_as_animals()),
+                            format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), notes[i].url_slug()),
                         ))
                         .finish());
                 }
@@ -137,7 +137,7 @@ pub async fn post_remove(
                 return Ok(HttpResponse::Found()
                     .append_header((
                         "Location",
-                        format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), notes[i].id_as_animals()),
+                        format!("{}/auth_remove_private/{}/incorrect", ARGS.public_path_as_str(), notes[i].url_slug()),
                     ))
                     .finish());
             }
@@ -147,15 +147,15 @@ pub async fn post_remove(
             .append_header((
                 "Location",
                 format!(
-                    "{}/upload/{}",
+                    "{}/note/{}",
                     ARGS.public_path_as_str(),
-                    notes[i].id_as_animals()
+                    notes[i].url_slug()
                 ),
             ))
             .finish());
     }
 
-    Ok(HttpResponse::Ok()
+    Ok(HttpResponse::NotFound()
         .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap()))
+        .body(ErrorTemplate { args: &ARGS }.render().unwrap_or_else(|_| String::from("Not found"))))
 }

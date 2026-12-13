@@ -75,16 +75,16 @@ function filterNotes(q) {
                     <td>
                         {% if note.content != "" %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str()}}/raw/{{note.id_as_animals()}}">Text</a>
+                            href="{{ args.public_path_as_str()}}/raw/{{note.url_slug()}}">Text</a>
                         {%- endif %}
                         {% if note.attachments.is_some() %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/upload/{{note.id_as_animals()}}">
+                            href="{{ args.public_path_as_str() }}/note/{{note.url_slug()}}">
                             {{ 1 + note.attachments.as_ref().unwrap().len() }} Files
                         </a>
                         {% else if note.file.is_some() %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/file/{{note.id_as_animals()}}">
+                            href="{{ args.public_path_as_str() }}/file/{{note.url_slug()}}">
                             {% if note.file.as_ref().unwrap().is_image() %}
                             Image
                             {%- else if note.file.as_ref().unwrap().is_video() %}
@@ -99,12 +99,12 @@ function filterNotes(q) {
                     <td>
                         {% if note.editable %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/edit/{{note.id_as_animals()}}">Edit</a>
+                            href="{{ args.public_path_as_str() }}/edit/{{note.url_slug()}}">Edit</a>
                         {%- endif %}
                     </td>
                     <td>
                         {% if note.editable || note.readonly || note.encrypt_server %}
-                        <a href="{{ args.public_path_as_str() }}/remove/{{note.id_as_animals()}}">Remove</a>
+                        <a href="{{ args.public_path_as_str() }}/remove/{{note.url_slug()}}">Remove</a>
                         {%- endif %}
                     </td>
                 </tr>
@@ -138,20 +138,21 @@ function filterNotes(q) {
                     <th style="width: 10%">
                     </th>
                 </thead>
+                <tbody>
                 {% for note in notes %}
                 {% if note.note_type == "url" && !note.private %}
                 <tr>
                     <td>
                         <a
-                            href="{{ args.public_path_as_str() }}/upload/{{note.id_as_animals()}}">{{note.id_as_animals()}}</a>
+                            href="{{ args.public_path_as_str() }}/note/{{note.url_slug()}}">{{note.url_slug()}}</a>
                     </td>
                     <td>
                         {% if args.short_path_as_str() == "" %}
                         <a style="margin-right:1rem; cursor: pointer;" class="copy-button"
-                            data-url="{{ args.public_path_as_str()                    }}/url/{{note.id_as_animals()}}">Copy</a>
+                            data-url="{{ args.public_path_as_str()                    }}/url/{{note.url_slug()}}">Copy</a>
                         {% else %}
                         <a style="margin-right:1rem; cursor: pointer;" class="copy-button" data-url="{{ args.short_path_as_str()
-                        }}/u/{{note.id_as_animals()}}">Copy</a>
+                        }}/u/{{note.url_slug()}}">Copy</a>
                         {% endif %}
                     </td>
                     <td>
@@ -162,17 +163,17 @@ function filterNotes(q) {
                     </td>
                     <td>
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/url/{{note.id_as_animals()}}">Redirect</a>
+                            href="{{ args.public_path_as_str() }}/url/{{note.url_slug()}}">Redirect</a>
                     </td>
                     <td>
                         {% if note.editable %}
                         <a style="margin-right:1rem"
-                            href="{{ args.public_path_as_str() }}/edit/{{note.id_as_animals()}}">Edit</a>
+                            href="{{ args.public_path_as_str() }}/edit/{{note.url_slug()}}">Edit</a>
                         {%- endif %}
                     </td>
                     <td>
                         {% if note.editable || note.readonly || note.encrypt_server %}
-                        <a href="{{ args.public_path_as_str() }}/remove/{{note.id_as_animals()}}">Remove</a>
+                        <a href="{{ args.public_path_as_str() }}/remove/{{note.url_slug()}}">Remove</a>
                         {%- endif %}
                     </td>
                 </tr>

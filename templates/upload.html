@@ -12,20 +12,20 @@
     Copy Redirect
   </button>
   {%- endif %}
-  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/raw/{{note.id_as_animals()}}">Raw Text
+  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/raw/{{note.url_slug()}}">Raw Text
     Content</a>
   {%- endif %} {% if args.qr && args.public_path_as_str() != "" %}
-  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/qr/{{note.id_as_animals()}}">QR</a>
+  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/qr/{{note.url_slug()}}">QR</a>
   {%- endif %} {% if note.editable && !note.encrypt_client %}
-  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/edit/{{note.id_as_animals()}}">Edit</a>
+  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/edit/{{note.url_slug()}}">Edit</a>
   {%- endif %}
-  {% if note.editable %}
-  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/remove/{{note.id_as_animals()}}">Remove</a>
+  {% if note.editable || note.readonly || note.encrypt_server %}
+  <a style="margin-right: 1rem" href="{{ args.public_path_as_str()  }}/remove/{{note.url_slug()}}">Remove</a>
   {%- endif %}
  
 </div>
 <div style="float: right; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-  <a href="{{ args.public_path_as_str()  }}/upload/{{note.id_as_animals()}}"><i>{{note.id_as_animals()}}</i></a>
+  <a href="{{ args.public_path_as_str()  }}/note/{{note.url_slug()}}"><i>{{note.url_slug()}}</i></a>
   {% if args.public_path_as_str() != "" %}
   <button id="copy-url-button" class="small-button">Copy URL</button>
   {%- endif %}
@@ -220,8 +220,8 @@ note.file_embeddable() && !note.encrypt_client && !note.attachments.is_some() %}
   const copyRedirectBtn = document.getElementById("copy-redirect-button")
   var content = `{{ note.content_escaped() }}`
   const contentElement = document.getElementById("code");
-  const url = (`{{ args.short_path_as_str()}}` === "") ? `{{ args.public_path_as_str() }}/upload/{{note.id_as_animals()}}` : `{{ args.short_path_as_str()}}/p/{{note.id_as_animals()}}`
-  const redirect_url = (`{{ args.short_path_as_str()}}` === "") ? `{{ args.public_path_as_str() }}/url/{{note.id_as_animals()}}` : `{{ args.short_path_as_str()}}/u/{{note.id_as_animals()}}`
+  const url = (`{{ args.short_path_as_str()}}` === "") ? `{{ args.public_path_as_str() }}/note/{{note.url_slug()}}` : `{{ args.short_path_as_str()}}/n/{{note.url_slug()}}`
+  const redirect_url = (`{{ args.short_path_as_str()}}` === "") ? `{{ args.public_path_as_str() }}/url/{{note.url_slug()}}` : `{{ args.short_path_as_str()}}/u/{{note.url_slug()}}`
 
   const te = new TextEncoder();
 

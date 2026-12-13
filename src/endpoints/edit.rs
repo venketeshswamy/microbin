@@ -19,9 +19,19 @@ struct EditTemplate<'a> {
     status: &'a String,
 }
 
+fn not_found_response() -> HttpResponse {
+    HttpResponse::NotFound()
+        .content_type("text/html; charset=utf-8")
+        .body(
+            ErrorTemplate { args: &ARGS }
+                .render()
+                .unwrap_or_else(|_| String::from("Not found")),
+        )
+}
+
 #[get("/edit/{id}")]
 pub async fn get_edit(data: web::Data<AppState>, id: web::Path<String>) -> HttpResponse {
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     let slug_str = id.into_inner();
 
@@ -56,9 +66,7 @@ pub async fn get_edit(data: web::Data<AppState>, id: web::Path<String>) -> HttpR
         );
     }
 
-    HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap())
+    not_found_response()
 }
 
 #[get("/edit/{id}/{status}")]
@@ -66,7 +74,7 @@ pub async fn get_edit_with_status(
     data: web::Data<AppState>,
     param: web::Path<(String, String)>,
 ) -> HttpResponse {
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     let (slug_str, status) = param.into_inner();
 
@@ -101,9 +109,7 @@ pub async fn get_edit_with_status(
         );
     }
 
-    HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap())
+    not_found_response()
 }
 
 #[post("/edit_private/{id}")]
@@ -119,13 +125,13 @@ pub async fn post_edit_private(
     while let Some(mut field) = payload.try_next().await? {
         if field.name() == Some("password") {
             while let Some(chunk) = field.try_next().await? {
-                password.push_str(std::str::from_utf8(&chunk).unwrap().to_string().as_str());
+                password.push_str(&String::from_utf8_lossy(&chunk));
             }
         }
     }
 
     // get access to the Note collection
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     // remove expired notes (including this one if needed)
     remove_expired(&mut notes);
@@ -135,26 +141,56 @@ pub async fn post_edit_private(
         None => (0, false),
     };
 
-    if found && !notes[index].encrypt_client {
+    if found && notes[index].editable && !notes[index].encrypt_client {
         let original_content = notes[index].content.to_owned();
 
-        // decrypt content temporarily
-        if password != "" {
-            let res = decrypt(&original_content, &password);
-            if res.is_ok() {
-                notes[index]
-                    .content
-                    .replace_range(.., res.unwrap().as_str());
-                // save Note in database
-                let _ = update(&notes, &notes[index]);
-            } else {
+        // Require a valid password for private/readonly notes — never skip check on empty password
+        if notes[index].private && notes[index].encrypt_server {
+            if password.is_empty() {
                 return Ok(HttpResponse::Found()
                     .append_header((
                         "Location",
                         format!(
                             "{}/auth_edit_private/{}/incorrect",
                             ARGS.public_path_as_str(),
-                            notes[index].id_as_animals()
+                            notes[index].url_slug()
+                        ),
+                    ))
+                    .finish());
+            }
+            match decrypt(&original_content, &password) {
+                Ok(decrypted) => {
+                    notes[index].content.replace_range(.., decrypted.as_str());
+                }
+                Err(_) => {
+                    return Ok(HttpResponse::Found()
+                        .append_header((
+                            "Location",
+                            format!(
+                                "{}/auth_edit_private/{}/incorrect",
+                                ARGS.public_path_as_str(),
+                                notes[index].url_slug()
+                            ),
+                        ))
+                        .finish());
+                }
+            }
+        } else if notes[index].readonly {
+            let key_ok = !password.is_empty()
+                && notes[index]
+                    .encrypted_key
+                    .as_deref()
+                    .and_then(|ek| decrypt(ek, &password).ok())
+                    .map(|dk| dk == notes[index].id.to_string())
+                    .unwrap_or(false);
+            if !key_ok {
+                return Ok(HttpResponse::Found()
+                    .append_header((
+                        "Location",
+                        format!(
+                            "{}/auth_edit_private/{}/incorrect",
+                            ARGS.public_path_as_str(),
+                            notes[index].url_slug()
                         ),
                     ))
                     .finish());
@@ -179,9 +215,7 @@ pub async fn post_edit_private(
 
         return Ok(response);
     }
-    Ok(HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap()))
+    Ok(not_found_response())
 }
 
 #[post("/submit_edit_private/{id}")]
@@ -208,13 +242,13 @@ pub async fn post_submit_edit_private(
         }
         if field.name() == Some("password") {
             while let Some(chunk) = field.try_next().await? {
-                password = std::str::from_utf8(&chunk).unwrap().to_string();
+                password.push_str(&String::from_utf8_lossy(&chunk));
             }
         }
     }
 
     // get access to the Note collection
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     // remove expired notes (including this one if needed)
     remove_expired(&mut notes);
@@ -226,16 +260,20 @@ pub async fn post_submit_edit_private(
 
     if found && notes[index].editable && !notes[index].encrypt_client {
         if notes[index].readonly {
-            let res = decrypt(notes[index].encrypted_key.as_ref().unwrap(), &password);
-            if res.is_ok() {
-                notes[index]
-                    .content
-                    .replace_range(.., &encrypt(&new_content, &password));
+            let key_ok = notes[index]
+                .encrypted_key
+                .as_deref()
+                .and_then(|ek| decrypt(ek, &password).ok())
+                .map(|dk| dk == notes[index].id.to_string())
+                .unwrap_or(false);
+            if key_ok {
+                notes[index].content.replace_range(.., &new_content);
+                let _ = update(&notes, &notes[index]);
             } else {
                 return Ok(HttpResponse::Found()
                     .append_header((
                         "Location",
-                        format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), notes[index].id_as_animals()),
+                        format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), notes[index].url_slug()),
                     ))
                     .finish());
             }
@@ -254,7 +292,7 @@ pub async fn post_submit_edit_private(
                         format!(
                             "{}/auth_edit_private/{}/incorrect",
                             ARGS.public_path_as_str(),
-                            notes[index].id_as_animals()
+                            notes[index].url_slug()
                         ),
                     ))
                     .finish());
@@ -264,13 +302,11 @@ pub async fn post_submit_edit_private(
         return Ok(HttpResponse::Found()
             .append_header((
                 "Location",
-                format!("{}/auth/{}/success", ARGS.public_path_as_str(), notes[index].id_as_animals()),
+                format!("{}/auth/{}/success", ARGS.public_path_as_str(), notes[index].url_slug()),
             ))
             .finish());
     }
-    Ok(HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap()))
+    Ok(not_found_response())
 }
 
 #[post("/edit/{id}")]
@@ -297,12 +333,12 @@ pub async fn post_edit(
         }
         if field.name() == Some("password") {
             while let Some(chunk) = field.try_next().await? {
-                password = std::str::from_utf8(&chunk).unwrap().to_string();
+                password.push_str(&String::from_utf8_lossy(&chunk));
             }
         }
     }
 
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     remove_expired(&mut notes);
 
@@ -310,25 +346,21 @@ pub async fn post_edit(
         let note = &notes[i];
         if note.editable && !note.encrypt_client {
             if notes[i].readonly || notes[i].encrypt_server {
-                if password != "" {
-                    let res = decrypt(notes[i].encrypted_key.as_ref().unwrap(), &password);
-                    if res.is_ok() {
-                        notes[i].content.replace_range(.., &new_content);
-                        // save Note in database
-                        let _ = update(&notes, &notes[i]);
-                    } else {
-                        return Ok(HttpResponse::Found()
-                            .append_header((
-                                "Location",
-                                format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), note.id_as_animals()),
-                            ))
-                            .finish());
-                    }
+                let key_ok = !password.is_empty()
+                    && notes[i]
+                        .encrypted_key
+                        .as_deref()
+                        .and_then(|ek| decrypt(ek, &password).ok())
+                        .is_some();
+                if key_ok {
+                    notes[i].content.replace_range(.., &new_content);
+                    // save Note in database
+                    let _ = update(&notes, &notes[i]);
                 } else {
                     return Ok(HttpResponse::Found()
                         .append_header((
                             "Location",
-                            format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), note.id_as_animals()),
+                            format!("{}/edit/{}/incorrect", ARGS.public_path_as_str(), note.url_slug()),
                         ))
                         .finish());
                 }
@@ -342,16 +374,14 @@ pub async fn post_edit(
                 .append_header((
                     "Location",
                     format!(
-                        "{}/upload/{}",
+                        "{}/note/{}",
                         ARGS.public_path_as_str(),
-                        notes[i].id_as_animals()
+                        notes[i].url_slug()
                     ),
                 ))
                 .finish());
         }
     }
 
-    Ok(HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap()))
+    Ok(not_found_response())
 }

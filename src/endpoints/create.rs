@@ -6,8 +6,9 @@ use crate::util::misc::{encrypt, encrypt_file, is_valid_url};
 use crate::AppState;
 use actix_multipart::Multipart;
 use actix_web::cookie::{Cookie, SameSite};
-use actix_web::error::{ErrorBadRequest, ErrorInternalServerError};
-use actix_web::{get, web, Error, HttpResponse, Responder};
+use actix_web::error::ErrorInternalServerError;
+use actix_web::http::StatusCode;
+use actix_web::{get, web, Error, HttpRequest, HttpResponse, Responder};
 use askama::Template;
 use bytes::BytesMut;
 use bytesize::ByteSize;
@@ -110,8 +111,27 @@ pub fn is_valid_expiration(expiration: &str, max_expiry: &str) -> bool {
     current_index <= max_index
 }
 
-fn render_bad_request_page(message: &str) -> HttpResponse {
-    HttpResponse::BadRequest()
+fn wants_json(req: &HttpRequest) -> bool {
+    let xrw = req
+        .headers()
+        .get("X-Requested-With")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.eq_ignore_ascii_case("XMLHttpRequest"))
+        .unwrap_or(false);
+    let accept_json = req
+        .headers()
+        .get("Accept")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.contains("application/json"))
+        .unwrap_or(false);
+    xrw || accept_json
+}
+
+fn error_response(req: &HttpRequest, status: StatusCode, message: &str) -> HttpResponse {
+    if wants_json(req) {
+        return HttpResponse::build(status).json(serde_json::json!({ "error": message }));
+    }
+    HttpResponse::build(status)
         .content_type("text/html; charset=utf-8")
         .body(
             IndexTemplate {
@@ -128,7 +148,22 @@ fn render_bad_request_page(message: &str) -> HttpResponse {
         )
 }
 
+fn bad_request_response(req: &HttpRequest, message: &str) -> HttpResponse {
+    error_response(req, StatusCode::BAD_REQUEST, message)
+}
+
+fn is_slug_taken(notes: &[Note], slug: &str) -> bool {
+    notes.iter().any(|n| {
+        n.custom_slug
+            .as_deref()
+            .map(|s| s.eq_ignore_ascii_case(slug))
+            == Some(true)
+            || n.id_as_animals().eq_ignore_ascii_case(slug)
+    })
+}
+
 pub async fn create(
+    req: HttpRequest,
     data: web::Data<AppState>,
     mut payload: Multipart,
 ) -> Result<HttpResponse, Error> {
@@ -210,7 +245,10 @@ pub async fn create(
                     expiration_str.push_str(&String::from_utf8_lossy(&chunk));
                 }
                 if !is_valid_expiration(&expiration_str, &ARGS.max_expiry) {
-                    return Err(ErrorBadRequest("Expiration exceeds maximum allowed"));
+                    return Ok(bad_request_response(
+                        &req,
+                        "Expiration exceeds maximum allowed.",
+                    ));
                 }
                 new_note.expiration = expiration_to_timestamp(&expiration_str, timenow);
             }
@@ -238,8 +276,12 @@ pub async fn create(
                     buf.extend_from_slice(&chunk);
                 }
                 if !buf.is_empty() {
-                    new_note.content = String::from_utf8(buf.to_vec())
-                        .map_err(|_| ErrorBadRequest("Invalid UTF-8 in content"))?;
+                    new_note.content = match String::from_utf8(buf.to_vec()) {
+                        Ok(s) => s,
+                        Err(_) => {
+                            return Ok(bad_request_response(&req, "Invalid UTF-8 in content."));
+                        }
+                    };
                     new_note.note_type = if is_valid_url(&new_note.content) {
                         String::from("url")
                     } else {
@@ -298,7 +340,10 @@ pub async fn create(
                 while let Some(chunk) = field.try_next().await? {
                     size += chunk.len();
                     if size > max_bytes {
-                        return Ok(render_bad_request_page("File exceeded maximum allowed size."));
+                        return Ok(bad_request_response(
+                            &req,
+                            "File exceeded maximum allowed size.",
+                        ));
                     }
                     f = web::block(move || f.write_all(&chunk).map(|_| f)).await??;
                 }
@@ -326,6 +371,13 @@ pub async fn create(
     if ARGS.readonly {
         if let Some(expected) = ARGS.uploader_password.as_ref() {
             if !constant_time_eq(uploader_password.trim().as_bytes(), expected.trim().as_bytes()) {
+                if wants_json(&req) {
+                    return Ok(error_response(
+                        &req,
+                        StatusCode::UNAUTHORIZED,
+                        "Incorrect uploader password.",
+                    ));
+                }
                 return Ok(HttpResponse::Found()
                     .append_header(("Location", format!("{}/incorrect", ARGS.public_path_as_str())))
                     .finish());
@@ -333,11 +385,30 @@ pub async fn create(
         }
     }
 
+    // Re-check file sizes against encrypted limit in case `file` preceded `privacy` in multipart stream
+    if new_note.encrypt_server {
+        let max_enc_bytes = (ARGS.max_file_size_encrypted_mb * 1024 * 1024) as u64;
+        let primary_oversized = new_note
+            .file
+            .as_ref()
+            .map_or(false, |f| f.size.as_u64() > max_enc_bytes);
+        let attachment_oversized = new_note
+            .attachments
+            .as_ref()
+            .map_or(false, |atts| atts.iter().any(|f| f.size.as_u64() > max_enc_bytes));
+        if primary_oversized || attachment_oversized {
+            return Ok(bad_request_response(
+                &req,
+                "File exceeded maximum allowed size for encrypted notes.",
+            ));
+        }
+    }
+
     // Validate & normalize custom slug before creating permanent directories
     let validated_slug = if !custom_slug_raw.trim().is_empty() {
         match Note::validate_custom_slug(&custom_slug_raw) {
             Ok(slug) => Some(slug),
-            Err(msg) => return Ok(render_bad_request_page(msg)),
+            Err(msg) => return Ok(bad_request_response(&req, msg)),
         }
     } else {
         None
@@ -351,16 +422,11 @@ pub async fn create(
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
         if let Some(ref slug) = validated_slug {
-            let slug_taken = notes.iter().any(|n| {
-                n.custom_slug
-                    .as_deref()
-                    .map(|s| s.eq_ignore_ascii_case(slug))
-                    == Some(true)
-                    || n.id_as_animals().eq_ignore_ascii_case(slug)
-            });
-            if slug_taken {
+            if is_slug_taken(&notes, slug) {
                 log::warn!("Custom URL '{}' is already taken", slug);
-                return Ok(render_bad_request_page(
+                return Ok(error_response(
+                    &req,
+                    StatusCode::CONFLICT,
                     "That custom URL is already taken. Please pick another one.",
                 ));
             }
@@ -373,10 +439,11 @@ pub async fn create(
     };
 
     // Move staged files to final attachments directory now that validation succeeded
+    let final_dir = PathBuf::from(&ARGS.data_dir)
+        .join("attachments")
+        .join(&target_dir_name);
+    let has_files = staged_dir.is_some();
     if let Some(temp_dir) = staged_dir {
-        let final_dir = PathBuf::from(&ARGS.data_dir)
-            .join("attachments")
-            .join(&target_dir_name);
         std::fs::create_dir_all(&final_dir).map_err(|e| {
             log::error!("Failed to create final attachments dir: {}", e);
             ErrorInternalServerError("Failed to save uploaded files")
@@ -425,28 +492,90 @@ pub async fn create(
             let filepath = format!("{}/attachments/{}/{}", ARGS.data_dir, &target_dir_name, file.name());
             encrypt_file(key, &filepath).map_err(|e| {
                 log::error!("Failed to encrypt file {}: {}", filepath, e);
+                if has_files {
+                    let _ = std::fs::remove_dir_all(&final_dir);
+                }
                 ErrorInternalServerError("Failed to encrypt uploaded file")
             })?;
         }
     }
 
     let encrypt_server = new_note.encrypt_server;
-    let slug = new_note.url_slug();
 
     // Persist once — no duplicate loop writes!
-    {
+    let (id, slug) = {
         let mut notes = data
             .notes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
+        // Re-check slug availability under lock to eliminate TOCTOU race
+        if let Some(ref custom_slug) = new_note.custom_slug {
+            if is_slug_taken(&notes, custom_slug) {
+                if has_files {
+                    let _ = std::fs::remove_dir_all(&final_dir);
+                }
+                log::warn!("Custom URL '{}' was claimed concurrently", custom_slug);
+                return Ok(error_response(
+                    &req,
+                    StatusCode::CONFLICT,
+                    "That custom URL is already taken. Please pick another one.",
+                ));
+            }
+        }
+
+        // Guard against concurrent ID collision (including generated slug vs another note's custom_slug)
+        let current_animal = new_note.id_as_animals();
+        let id_collided = notes.iter().any(|n| {
+            n.id == new_note.id
+                || n.custom_slug
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case(&current_animal))
+                    == Some(true)
+        });
+        if id_collided {
+            let new_id = Note::generate_unique_id(&notes);
+            let old_dir = final_dir.clone();
+            new_note.id = new_id;
+            let new_dir = PathBuf::from(&ARGS.data_dir)
+                .join("attachments")
+                .join(new_note.id_as_animals());
+            if has_files && old_dir.exists() {
+                if let Err(e) = std::fs::rename(&old_dir, &new_dir) {
+                    log::error!("Failed to move attachments dir after ID collision: {}", e);
+                    let _ = std::fs::remove_dir_all(&old_dir);
+                    return Err(ErrorInternalServerError("Failed to save uploaded files"));
+                }
+            }
+            if !plain_key.is_empty() && new_note.readonly {
+                new_note.encrypted_key = Some(encrypt(new_id.to_string().as_str(), &plain_key));
+            }
+        }
+
+        let final_id = new_note.id;
+        let final_slug = new_note.url_slug();
         notes.push(new_note.clone());
         if let Err(e) = insert(&notes, &new_note) {
             notes.pop();
-            log::error!("Failed to persist new note {}: {}", id, e);
+            if has_files {
+                let dir_to_clean = PathBuf::from(&ARGS.data_dir)
+                    .join("attachments")
+                    .join(new_note.id_as_animals());
+                let _ = std::fs::remove_dir_all(&dir_to_clean);
+            }
+            let err_msg = e.to_string();
+            if err_msg.contains("UNIQUE constraint failed") && err_msg.contains("custom_slug") {
+                return Ok(error_response(
+                    &req,
+                    StatusCode::CONFLICT,
+                    "That custom URL is already taken. Please pick another one.",
+                ));
+            }
+            log::error!("Failed to persist new note {}: {}", final_id, e);
             return Err(ErrorInternalServerError("Failed to save note to database"));
         }
-    }
+        (final_id, final_slug)
+    };
 
     if encrypt_server {
         Ok(HttpResponse::Found()
@@ -473,5 +602,82 @@ pub async fn create(
                     .finish(),
             )
             .finish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::body::to_bytes;
+    use actix_web::test::TestRequest;
+
+    fn sample_note(id: u64, slug: Option<&str>) -> Note {
+        Note {
+            id,
+            content: "test".to_string(),
+            file: None,
+            attachments: None,
+            custom_slug: slug.map(|s| s.to_string()),
+            extension: "none".to_string(),
+            private: false,
+            readonly: false,
+            editable: true,
+            encrypt_server: false,
+            encrypt_client: false,
+            encrypted_key: None,
+            created: 1000,
+            expiration: 0,
+            last_read: 1000,
+            read_count: 0,
+            burn_after_reads: 0,
+            note_type: "text".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_is_slug_taken_checks_custom_slug_and_animal_id() {
+        let notes = vec![sample_note(64, Some("my-note"))];
+        assert!(is_slug_taken(&notes, "my-note"));
+        assert!(is_slug_taken(&notes, "MY-NOTE"));
+        assert!(is_slug_taken(&notes, "eel-ant")); // animal ID for 64
+        assert!(!is_slug_taken(&notes, "free-slug"));
+    }
+
+    #[actix_web::test]
+    async fn test_error_response_returns_json_for_xhr() {
+        let req = TestRequest::post()
+            .uri("/upload")
+            .insert_header(("X-Requested-With", "XMLHttpRequest"))
+            .to_http_request();
+        let resp = error_response(
+            &req,
+            StatusCode::CONFLICT,
+            "That custom URL is already taken. Please pick another one.",
+        );
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+        let body = to_bytes(resp.into_body()).await.unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            parsed["error"],
+            "That custom URL is already taken. Please pick another one."
+        );
+    }
+
+    #[actix_web::test]
+    async fn test_error_response_returns_html_with_visible_banner_for_form() {
+        let req = TestRequest::post().uri("/upload").to_http_request();
+        let msg = "That custom URL is already taken. Please pick another one.";
+        let resp = error_response(&req, StatusCode::CONFLICT, msg);
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        let body = to_bytes(resp.into_body()).await.unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        assert!(html.contains(msg), "HTML response should contain visible error message");
+        assert!(html.contains("form-error-banner"));
     }
 }

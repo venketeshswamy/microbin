@@ -56,7 +56,7 @@ pub async fn getqr(data: web::Data<AppState>, id: web::Path<String>) -> HttpResp
 
     // otherwise
     // send Note not found error
-    HttpResponse::Ok()
+    HttpResponse::NotFound()
         .content_type("text/html; charset=utf-8")
-        .body(ErrorTemplate { args: &ARGS }.render().unwrap())
+        .body(ErrorTemplate { args: &ARGS }.render().unwrap_or_else(|_| String::from("Not found")))
 }

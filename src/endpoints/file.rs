@@ -19,8 +19,10 @@ pub async fn post_secure_file(
     payload: Multipart,
     query: web::Query<HashMap<String, String>>,
 ) -> Result<HttpResponse, Error> {
+    let password = auth::password_from_multipart(payload).await?;
+
     // get access to the Note collection
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     let slug_str = id.into_inner();
 
@@ -31,8 +33,6 @@ pub async fn post_secure_file(
         Some(idx) => (idx, true),
         None => (0, false),
     };
-
-    let password = auth::password_from_multipart(payload).await?;
 
     if found {
         let mut target_filename = None;
@@ -84,7 +84,14 @@ pub async fn post_secure_file(
             if let Ok(file) = File::open(&enc_path) {
                 // Not compatible with NamedFile from actix_files (it needs a File
                 // to work therefore secure files do not support streaming
-                let decrypted_data: Vec<u8> = decrypt_file(&password, &file)?;
+                let decrypted_data: Vec<u8> = match decrypt_file(&password, &file) {
+                    Ok(data) => data,
+                    Err(_) => {
+                        return Ok(HttpResponse::Unauthorized()
+                            .content_type("text/plain; charset=utf-8")
+                            .body("Incorrect password or corrupted file."));
+                    }
+                };
 
                 // Set the content type based on the file extension
                 let content_type = mime_guess::from_path(&filename)
@@ -115,7 +122,7 @@ pub async fn get_file(
     query: web::Query<HashMap<String, String>>,
 ) -> Result<HttpResponse, Error> {
     // get access to the Note collection
-    let mut notes = data.notes.lock().unwrap();
+    let mut notes = data.notes.lock().unwrap_or_else(|p| p.into_inner());
 
     let slug_str = id.into_inner();
 

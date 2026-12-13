@@ -1,4 +1,5 @@
 {% include "header.html" %}
+<div id="form-error-banner" role="alert" style="display: {% if !status.is_empty() && status != "incorrect" %}block{% else %}none{% endif %}; margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 6px; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;">{% if !status.is_empty() && status != "incorrect" %}{{ status }}{% endif %}</div>
 <form id="pasta-form" action="{{ args.public_path_as_str() }}/upload" method="POST" enctype="multipart/form-data">
     <br>
     <div id="settings">
@@ -251,7 +252,7 @@
         autofocus placeholder="Type something here."></textarea>
 
     <div style="margin-bottom: 0.75rem;">
-        <label for="custom_slug_input" style="font-size: small;">Custom URL Slug <sup><a href="{{ args.public_path_as_str() }}/guide" title="Optional: set a preferred URL slug. If already taken, a random slug will be used instead.">?</a></sup></label><br>
+        <label for="custom_slug_input" style="font-size: small;">Custom URL Slug <sup><a href="{{ args.public_path_as_str() }}/guide" title="Optional: choose a custom URL slug (2-64 chars: a-z, 0-9, -, _). Duplicate or reserved slugs will be rejected.">?</a></sup></label><br>
         <input type="text" name="custom_slug" id="custom_slug_input"
             placeholder="e.g. my-note (optional)"
             style="width: 100%; height: 28px; box-sizing: border-box;"
@@ -310,13 +311,56 @@
     const hiddenEncryptedRandomKeyField = document.getElementById("encrypted_random_key");
     const hiddenPlainKeyField = document.getElementById("plain_key");
     const hiddenEncryptedClientSide = document.getElementById("encrypt_client");
+    const errorBanner = document.getElementById("form-error-banner");
+    const customSlugInput = document.getElementById("custom_slug_input");
+    let originalFiles = null;
+
+    function saveOriginalFiles() {
+        if (hiddenFileButton && hiddenFileButton.files.length > 0) {
+            originalFiles = Array.from(hiddenFileButton.files);
+        } else {
+            originalFiles = null;
+        }
+    }
+
+    function restoreOriginalFiles() {
+        if (!hiddenFileButton || !originalFiles) return;
+        const dt = new DataTransfer();
+        for (const f of originalFiles) dt.items.add(f);
+        hiddenFileButton.files = dt.files;
+    }
+
+    function showFormError(message) {
+        if (errorBanner) {
+            errorBanner.textContent = message;
+            errorBanner.style.display = "block";
+            errorBanner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else {
+            alert(message);
+        }
+    }
+
+    function clearFormError() {
+        if (errorBanner) {
+            errorBanner.textContent = "";
+            errorBanner.style.display = "none";
+        }
+    }
 
     const te = new TextEncoder();
 
     form.onsubmit = async function (event) {
         event.preventDefault(); // prevent default form submission
+        clearFormError();
+
+        // Restore hidden input names so retrying after a validation error never drops fields
+        if (hiddenRandomKeyField) hiddenRandomKeyField.name = "random_key";
+        if (hiddenEncryptedRandomKeyField) hiddenEncryptedRandomKeyField.name = "encrypted_random_key";
+        if (hiddenPlainKeyField) hiddenPlainKeyField.name = "plain_key";
+        if (hiddenEncryptedClientSide) hiddenEncryptedClientSide.name = "encrypt_client";
 
         // {% if !args.no_file_upload %}
+            restoreOriginalFiles();
             if (fileOversized()) return false;
         // {%- endif %}
 
@@ -374,12 +418,15 @@
         }
 
         let showProgress = false;
+        let showProgressTimeout = null;
 
         submitButton.disabled = true;
         submitButton.value = 'Uploading...';
 
         const xhr = new XMLHttpRequest();
         xhr.open('POST', '{{ args.public_path_as_str() }}/upload', true);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.setRequestHeader('Accept', 'application/json');
 
         xhr.upload.onprogress = function (event) {
             if (showProgress) {
@@ -392,20 +439,56 @@
             }
         };
 
-        xhr.onload = function () { // Use onload instead of onreadystatechange for cleaner status check
-             if (xhr.status === 200 || xhr.status === 302) {
+        xhr.onload = function () {
+            if (showProgressTimeout) clearTimeout(showProgressTimeout);
+            if (xhr.status === 200 || xhr.status === 302) {
                 window.location.href = xhr.responseURL;
             } else {
-                submitButton.value = 'Failed';
+                // {% if !args.no_file_upload %}
+                restoreOriginalFiles();
+                // {%- endif %}
+                submitButton.value = 'Save';
                 submitButton.disabled = false;
-                if (xhr.status === 400 && xhr.responseText) {
-                    alert(xhr.responseText);
-                } else {
-                    alert('Upload failed. Please try again.');
+                let msg = 'Upload failed. Please try again.';
+                try {
+                    const data = JSON.parse(xhr.responseText);
+                    if (data && typeof data.error === 'string' && data.error.trim() !== '') {
+                        msg = data.error;
+                    }
+                } catch (_) {
+                    // Never show raw HTML inside an alert or banner
+                    const trimmed = (xhr.responseText || '').trim();
+                    if (trimmed && !trimmed.startsWith('<')) {
+                        msg = trimmed;
+                    }
+                }
+                showFormError(msg);
+                if (msg.toLowerCase().includes('custom url') && customSlugInput) {
+                    customSlugInput.focus();
+                    customSlugInput.select();
                 }
             }
         };
 
+        xhr.onerror = function () {
+            if (showProgressTimeout) clearTimeout(showProgressTimeout);
+            // {% if !args.no_file_upload %}
+            restoreOriginalFiles();
+            // {%- endif %}
+            submitButton.value = 'Save';
+            submitButton.disabled = false;
+            showFormError('Network error while uploading. Please try again.');
+        };
+
+        xhr.ontimeout = function () {
+            if (showProgressTimeout) clearTimeout(showProgressTimeout);
+            // {% if !args.no_file_upload %}
+            restoreOriginalFiles();
+            // {%- endif %}
+            submitButton.value = 'Save';
+            submitButton.disabled = false;
+            showFormError('Upload timed out. Please try again.');
+        };
 
         const formData = new FormData(form);
         xhr.send(formData);
@@ -432,24 +515,20 @@
     }
 
     function fileOversized() {
-        if (hiddenFileButton.files.length > 0) {
-            const fileSize = hiddenFileButton.files.item(0).size;
-            const fileSizeMb = fileSize / 1024 ** 2;
+        if (!hiddenFileButton || hiddenFileButton.files.length === 0) {
+            return false;
+        }
+        const limitMb = (privacyDropdown?.value == "secret" || privacyDropdown?.value == "private")
+            ? parseInt("{{ args.max_file_size_encrypted_mb }}")
+            : parseInt("{{ args.max_file_size_unencrypted_mb }}");
 
-            if (privacyDropdown?.value == "secret") {
-                if (fileSizeMb >
-                    parseInt("{{ args.max_file_size_encrypted_mb }}")) {
-                    attachFileButton.textContent = "Please select a file smaller than {{ args.max_file_size_encrypted_mb }} MB";
-                    this.value = "";
-                    return true;
-                }
-            } else {
-                if (fileSizeMb >
-                    parseInt("{{ args.max_file_size_unencrypted_mb }}")) {
-                    attachFileButton.textContent = "Please select a file smaller than {{ args.max_file_size_unencrypted_mb }} MB";
-                    this.value = "";
-                    return true;
-                }
+        for (let i = 0; i < hiddenFileButton.files.length; i++) {
+            const fileSizeMb = hiddenFileButton.files.item(i).size / 1024 ** 2;
+            if (fileSizeMb > limitMb) {
+                attachFileButton.textContent = "Please select a file smaller than " + limitMb + " MB";
+                hiddenFileButton.value = "";
+                originalFiles = null;
+                return true;
             }
         }
         return false;
@@ -550,6 +629,7 @@
     }
 
     hiddenFileButton.addEventListener('change', function () {
+        saveOriginalFiles();
         if (this.files.length > 1) {
             attachFileButton.textContent = "Attached: " + this.files.length + " files";
         } else if (this.files.length === 1) {
@@ -568,17 +648,22 @@
     };
 
     dropContainer.ondrop = function (evt) {
+        evt.preventDefault();
+        if (!evt.dataTransfer || evt.dataTransfer.files.length === 0) {
+            return;
+        }
         const dataTransfer = new DataTransfer();
         for (let i = 0; i < evt.dataTransfer.files.length; i++) {
              dataTransfer.items.add(evt.dataTransfer.files[i]);
         }
         hiddenFileButton.files = dataTransfer.files;
+        saveOriginalFiles();
         if (hiddenFileButton.files.length > 1) {
              attachFileButton.textContent = "Attached: " + hiddenFileButton.files.length + " files";
-        } else {
+        } else if (hiddenFileButton.files.length === 1) {
              attachFileButton.textContent = "Attached: " + hiddenFileButton.files[0].name;
         }
-        evt.preventDefault();
+        fileOversized();
     };
 
     document.addEventListener('paste', function (evt) {
@@ -624,6 +709,7 @@
         if (added === 0) return;
 
         hiddenFileButton.files = dataTransfer.files;
+        saveOriginalFiles();
 
         if (hiddenFileButton.files.length > 1) {
             attachFileButton.textContent = "Attached: " + hiddenFileButton.files.length + " files";
@@ -666,6 +752,7 @@
         if (added === 0) return;
 
         hiddenFileButton.files = dataTransfer.files;
+        saveOriginalFiles();
 
         const total = hiddenFileButton.files.length;
         if (total > 1) {

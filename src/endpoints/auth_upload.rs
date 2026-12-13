@@ -38,9 +38,9 @@ fn render_auth_pasta(
             .unwrap(),
         )
     } else {
-        HttpResponse::Ok()
+        HttpResponse::NotFound()
             .content_type("text/html; charset=utf-8")
-            .body(ErrorTemplate { args: &ARGS }.render().unwrap())
+            .body(ErrorTemplate { args: &ARGS }.render().unwrap_or_else(|_| String::from("Not found")))
     }
 }
 

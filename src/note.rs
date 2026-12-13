@@ -165,9 +165,23 @@ impl Note {
     pub fn generate_unique_id(existing: &[Note]) -> u64 {
         let mut rng = rand::thread_rng();
         let max_short = 262_143u64; // 64^3 - 1 -> always 2–3 animal words max
+        let id_taken = |candidate: u64| {
+            let animal = if ARGS.hash_ids {
+                to_hashids(candidate)
+            } else {
+                to_animal_names(candidate)
+            };
+            existing.iter().any(|n| {
+                n.id == candidate
+                    || n.custom_slug
+                        .as_deref()
+                        .map(|s| s.eq_ignore_ascii_case(&animal))
+                        == Some(true)
+            })
+        };
         for _ in 0..500 {
             let candidate = rng.gen_range(1..=max_short);
-            if !existing.iter().any(|n| n.id == candidate) {
+            if !id_taken(candidate) {
                 return candidate;
             }
         }
@@ -175,7 +189,7 @@ impl Note {
         let max_four = 16_777_215u64;
         loop {
             let candidate = rng.gen_range(1..=max_four);
-            if !existing.iter().any(|n| n.id == candidate) {
+            if !id_taken(candidate) {
                 return candidate;
             }
         }
